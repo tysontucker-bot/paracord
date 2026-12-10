@@ -1,0 +1,38 @@
+# Paracord
+
+Classroom behavior data that stays on your phones. No accounts, no spreadsheet, no server.
+
+- **Teacher phone** holds the full record: charts, ABC summaries, spreadsheet exports and backups.
+- **Aide phones** log behaviors (tap a student → + / − → Submit, with an optional ABC step) and send them to the teacher by AirDrop file or by showing QR codes.
+- **Pocket Kit** (timer, first/then, choices, cards) is built in.
+- Anything passed between phones is locked with the classroom's key. Only phones that scanned that classroom's code can open it.
+- Aide phones keep about two weeks of data, then clear what's already been sent.
+
+## Getting started
+
+### Teacher
+1. Open the Paracord link in Safari (iPhone/iPad) or Chrome (Android).
+2. **Add it to your Home Screen first** (Share → Add to Home Screen), then open it from the icon. On iPhones and iPads, Safari and the Home Screen app keep separate data.
+3. Tap **I'm the teacher**, then enter your classroom name, student initials, staff names and behaviors.
+4. Have each aide scan the code that appears.
+5. Make a backup every week (More → Backup) and save it where your district allows student records.
+
+### Aide
+1. Add Paracord to your Home Screen and open it from the icon.
+2. Tap **I'm an aide** and scan the teacher's classroom code.
+3. Log behaviors during the day. Tap **Send to [teacher]** at the end of a session or the end of the day.
+
+### Getting aide data (teacher)
+**Get aides' data** gives you two ways in:
+- **Open a file:** for a file an aide AirDropped. It's in the Files app, usually in Downloads.
+- **Scan an aide's phone:** the aide taps **Send → Show codes**, and you scan their screen.
+
+Sending the same data twice never counts it twice.
+
+## Privacy
+- Use student initials only.
+- Check your district's rules about student data on personal phones.
+- Data never leaves the phones except in files you choose to send.
+
+## Files
+`index.html`, `app.js`, `core.js`, `data.js`: the app. `pocket-kit.html`: Pocket Kit. `sw.js`: offline support. `vendor/`: QR code libraries ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT; [jsQR](https://github.com/cozmo/jsQR), Apache 2.0).
