@@ -1,6 +1,6 @@
 import { kv, entries, mergeEntries, askToKeepData, uid, today, nowTime, addDays, esc, pack, unpack, b64u, unb64u,
   newClassKey, lock, unlock, sha, toPieces, pieceCollector } from './core.js';
-import { renderData, csvFor, abcCsvFor, cmCsvFor } from './data.js';
+import { renderData, csvFor, abcCsvFor, cmCsvFor, workCsvFor } from './data.js';
 
 /* ============================================================
    Paracord — classroom data that stays on your phones.
@@ -62,6 +62,18 @@ function shareLocal() {
   if (!C || !D) { lsSet('paracord:roster', null); lsSet('paracord:me', null); return; }
   lsSet('paracord:roster', (C.students || []).map((s) => ({ id: s.id, init: s.init })));
   lsSet('paracord:me', { dev: D.dev, me: D.me || '', role: D.role || '', classId: C.classId });
+  lsSet('paracord:class', { teacher: C.teacher || '', staff: (C.staff || []).map((p) => p.name), name: C.className || '' });
+}
+// Cardmaker, Folder Jobs and Pocket Kit keep their own settings under "paracord:" on this phone
+const DERIVED = ['paracord:roster', 'paracord:me', 'paracord:class', CM_KEY];
+function localKeys() { const out = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('paracord:')) out.push(k); } } catch {} return out; }
+function localBackup() { const o = {}; localKeys().filter((k) => !DERIVED.includes(k)).forEach((k) => { try { o[k] = localStorage.getItem(k); } catch {} }); return o; }
+function localRestore(o) { if (!o) return; Object.entries(o).forEach(([k, v]) => { if (k.startsWith('paracord:') && !DERIVED.includes(k) && typeof v === 'string') { try { localStorage.setItem(k, v); } catch {} } }); }
+
+// folder labels printed from Paracord's Folder Jobs: a link to this site's cardmaker/folder.html#d=…
+function folderLink(text) {
+  try { const u = new URL(String(text).trim()); if (u.origin === location.origin && /\/cardmaker\/folder\.html$/.test(u.pathname) && /[#&]d=/.test(u.hash)) return u.href; } catch {}
+  return '';
 }
 // what the teacher's Card Match setup sends to aides: card sets, reinforcement, groups (no session history)
 function cmSetup() {
@@ -299,7 +311,7 @@ async function pinOk() {
 SCREENS.home = () => {
   setTitle(C.className || 'Paracord');
   const t = isTeacher(), n = unsentCount();
-  const todays = live().filter((e) => e.d === today() && e.kind !== 'cm');
+  const todays = live().filter((e) => e.d === today() && !e.kind);
   const backupDays = D.lastBackup ? Math.floor((Date.now() - D.lastBackup) / 86400000) : null;
   const needBackup = t && E.length && (backupDays === null || backupDays >= 7);
   const canSee = t || (C.aidesSeeData && D.gotClassData);
@@ -312,6 +324,8 @@ SCREENS.home = () => {
     <div class="launch">
       <button class="tile t-red" data-go="students"><span class="ico">➕</span><span><span class="t-name">Log a behavior</span><span class="t-sub">Count it with + and −</span></span>${todays.length ? `<span class="badge" title="Today">${todays.length}</span>` : ''}</button>
       <a class="tile t-orange" href="card-match.html"><span class="ico">🎴</span><span><span class="t-name">Card Match</span><span class="t-sub">${t ? 'Card sets, group turns, progress' : 'Run card sets from ' + esc(C.teacher || 'the teacher')}</span></span></a>
+      <button class="tile t-teal" data-act="folder"><span class="ico">📁</span><span><span class="t-name">Scan a folder</span><span class="t-sub">Folder job or task box QR label</span></span></button>
+      <a class="tile t-blue" href="cardmaker/"><span class="ico">🖨️</span><span><span class="t-name">Cardmaker</span><span class="t-sub">${t ? 'Print cards and folder jobs · Take Data' : 'Take Data with printed cards'}</span></span></a>
       <a class="tile t-purple" href="pocket-kit.html"><span class="ico">🃏</span><span><span class="t-name">Show a student</span><span class="t-sub">Pocket Kit: timer, first/then, choices, cards</span></span></a>
       ${t ? `
       <button class="tile t-blue" data-go="receive"><span class="ico">📥</span><span><span class="t-name">Get aides’ data</span><span class="t-sub">Open a file or scan an aide’s phone</span></span></button>
@@ -323,10 +337,11 @@ SCREENS.home = () => {
       <button class="tile t-teal" data-go="aideUpdate"><span class="ico">🔄</span><span><span class="t-name">Get updates</span><span class="t-sub">New students or behaviors from ${esc(C.teacher || 'the teacher')}</span></span></button>
       `}
       <button class="tile t-white" data-go="more"><span class="ico">⚙️</span><span><span class="t-name">More</span><span class="t-sub">${t ? 'Settings, backup, help' : 'Help, leave classroom'}</span></span></button>
-      <p class="soon-label">Coming soon</p>
-      <div class="tile soon" aria-disabled="true"><span><span class="t-name">Cardmaker</span><span class="t-sub">Printable cards and folder jobs</span></span></div>
     </div>`;
-  view.onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); };
+  view.onclick = (e) => {
+    const f = e.target.closest('[data-act="folder"]'); if (f) return openScanner('Scan the folder label', receive);
+    const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go);
+  };
 };
 
 SCREENS.more = () => {
@@ -348,7 +363,7 @@ SCREENS.more = () => {
       const warn = t ? 'This deletes the classroom and ALL its data from this phone. Make a backup first if you want to keep it. Erase?'
         : unsent ? `${unsent} entries haven't been sent to the teacher and will be lost. Leave anyway?` : 'Remove this classroom and its data from this phone?';
       if (!confirm(warn)) return;
-      await entries.clear(); await kv.del('config'); C = null; D = { dev: uid(8) }; await saveD(); E = []; lsSet(CM_KEY, null); lsSet('paracord:cardmatch.who', null);
+      await entries.clear(); await kv.del('config'); C = null; D = { dev: uid(8) }; await saveD(); E = []; localKeys().forEach((k) => lsSet(k, null));
       toast('Done'); go('start', {}, true);
     }
   };
@@ -580,7 +595,11 @@ async function openScanner(title, onText) {
   const feed = (data) => {
     if (!data) return;
     const r = col.add(data);
-    if (r.bad) { const m = parseMsg(data); if (m) finish(data); else $('scanStatus').textContent = 'That isn’t a Paracord code'; return; }
+    if (r.bad) {
+      if (parseMsg(data) || folderLink(data)) { finish(data); return; }
+      $('scanStatus').textContent = /folder-data\.html/.test(data) ? 'That label was printed for a Google Sheet. Print a new label from Paracord’s Folder Jobs.' : 'That isn’t a Paracord code';
+      return;
+    }
     $('scanBar').hidden = r.need < 2;
     $('scanBar').firstElementChild.style.width = Math.round(r.have / r.need * 100) + '%';
     $('scanStatus').textContent = r.need > 1 ? `Got ${r.have} of ${r.need} codes. Keep holding steady…` : 'Got it';
@@ -631,6 +650,8 @@ $('scanPaste').onclick = () => {
 
 /* ---------- whatever arrives: file, scan or paste ---------- */
 async function receive(text) {
+  const fl = folderLink(text);
+  if (fl) { if (!C) { alert('Set up or join a classroom first.'); return; } location.href = fl; return; }
   const m = parseMsg(text);
   if (!m) { alert('That isn’t a Paracord file or code.'); return; }
   if (m.k === 'join') return handleJoin(m);
@@ -790,7 +811,7 @@ SCREENS.backup = async () => {
     <button class="big" id="btnRestore">Restore from a backup</button></div>`;
   $('btnBackup').onclick = async () => {
     const cmdb = lsGet(CM_KEY); if (cmdb && cmdb.settings) cmdb.settings = Object.assign({}, cmdb.settings, { gsKey: '' });
-    const text = JSON.stringify({ lp: 1, k: 'backup', at: Date.now(), config: C, entries: E, cm: cmdb });
+    const text = JSON.stringify({ lp: 1, k: 'backup', at: Date.now(), config: C, entries: E, cm: cmdb, ls: localBackup() });
     const r = await shareFile(`Paracord-${safeName(C.className)}-backup-${fileStamp()}.json`, text);
     if (r !== 'cancelled') { D.lastBackup = Date.now(); await saveD(); toast('✓ Backup made'); refresh(); }
   };
@@ -803,6 +824,7 @@ async function restoreFromMsg(m) {
   if (C && C.classId !== m.config.classId) { await entries.clear(); }
   if (!C || C.classId !== m.config.classId || (m.config.v || 0) >= (C.v || 0)) C = m.config;
   if (m.cm && m.cm.students) { const have = lsGet(CM_KEY); const keepKey = have && have.settings && have.settings.gsKey; if (keepKey) m.cm.settings.gsKey = keepKey; lsSet(CM_KEY, m.cm); }
+  localRestore(m.ls);
   const r = await mergeEntries(m.entries);
   E = await entries.all();
   D.role = 'teacher'; D.me = D.me || C.teacher; D.lastBackup = m.at || Date.now();
@@ -841,8 +863,8 @@ SCREENS.data = async () => {
       if (!confirm(`Delete this entry for ${en.sn} (${en.d} ${en.t})?`)) return;
       en.del = true; en.up = Date.now(); await entries.put(en); toast('Deleted'); const y = scrollY; paint(); scrollTo(0, y);
     } else if (d.csv) {
-      const text = d.csv === 'abc' ? abcCsvFor(C, live()) : d.csv === 'cm' ? cmCsvFor(C, live()) : csvFor(C, live());
-      const name = `Paracord-${safeName(C.className)}-${d.csv === 'abc' ? 'ABC' : d.csv === 'cm' ? 'Card-Match' : 'behavior'}-${fileStamp()}.csv`;
+      const text = d.csv === 'abc' ? abcCsvFor(C, live()) : d.csv === 'cm' ? cmCsvFor(C, live()) : d.csv === 'work' ? workCsvFor(C, live()) : csvFor(C, live());
+      const name = `Paracord-${safeName(C.className)}-${d.csv === 'abc' ? 'ABC' : d.csv === 'cm' ? 'Card-Match' : d.csv === 'work' ? 'Cardmaker-folders' : 'behavior'}-${fileStamp()}.csv`;
       const file = new File([text], name, { type: 'text/csv' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (err) { if (err.name === 'AbortError') return; } }
       const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();

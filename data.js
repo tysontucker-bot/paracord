@@ -49,6 +49,25 @@ function lineChart(points, color) {
 const cmPct = (c) => (c.total ? Math.round(100 * c.first / c.total) : null);
 const cmLine = (c) => `${c.name || 'Card set'}: ${c.total ? `${c.first}/${c.total} (${cmPct(c)}%)` : 'errorless only'}${c.prompted ? ' · prompted' : ''}`;
 
+// Cardmaker Take Data sessions and folder/task box scans: + correct on their own, − incorrect, P prompted
+const SUBJ = { ENG: 'English', MATH: 'Math', SS: 'Social Studies', SCI: 'Science' };
+function marksOf(e) {
+  if (e.kind === 'cards' && e.cards) return e.cards.rows.flatMap((r) => r.trials || []).filter(Boolean);
+  if (e.kind === 'folder' && e.folder) return e.folder.rows.map((r) => r[1]).filter(Boolean);
+  return [];
+}
+function scoreOf(e) { const m = marksOf(e); const c = m.filter((x) => x === '+').length, p = m.filter((x) => x === 'P').length; return { c, p, n: m.length, pct: m.length ? Math.round(100 * c / m.length) : null }; }
+function workKey(e) { return e.kind === 'cards' ? 'cards:' + e.cards.program : 'folder:' + e.folder.task + '|' + e.folder.name; }
+function workName(e) {
+  if (e.kind === 'cards') return e.cards.program || 'Cards';
+  const f = e.folder; return `${f.task || 'Folder'}${f.name ? ' · ' + f.name : ''}`;
+}
+function workLine(e) {
+  const sc = scoreOf(e);
+  const what = e.kind === 'cards' ? `🃏 ${e.cards.program || 'Cards'}` : `📁 ${workName(e)}${e.folder.subj && SUBJ[e.folder.subj] ? ' (' + SUBJ[e.folder.subj] + ')' : ''}`;
+  return `${what}: ${sc.n ? `${sc.c}/${sc.n} on their own (${sc.pct}%)` : 'nothing scored'}${sc.p ? ` · ${sc.p} prompted` : ''}`;
+}
+
 function topBars(list, color, n = 5) {
   const c = {}; list.forEach((x) => { if (x) c[x] = (c[x] || 0) + 1; });
   const top = Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -64,6 +83,7 @@ export function renderData(C, all, { sid, range, teacher, asOf }) {
   const from = days[0];
   const mine = all.filter((e) => e.s === sid && e.d >= from).sort((a, b) => (b.d + b.t).localeCompare(a.d + a.t));
   const cms = mine.filter((e) => e.kind === 'cm' && e.cm);
+  const works = mine.filter((e) => (e.kind === 'cards' && e.cards) || (e.kind === 'folder' && e.folder));
 
   // behaviors: setup order, then any old ones still in the data
   const ids = (C.behaviors || []).map((b) => b.id);
@@ -133,12 +153,27 @@ export function renderData(C, all, { sid, range, teacher, asOf }) {
     }
   }
 
+  if (works.length) {
+    const byKey = {};
+    works.slice().reverse().forEach((e) => { (byKey[workKey(e)] = byKey[workKey(e)] || []).push(e); });
+    html += `<div class="h2" style="margin-top:6px">🗂 Cardmaker and folders</div>`;
+    for (const list of Object.values(byKey)) {
+      const pts = list.map((e) => ({ e, sc: scoreOf(e) })).filter((x) => x.sc.n).map((x) => ({ v: x.sc.pct, at: x.e.at, pr: false }));
+      const last = list[list.length - 1], ls = scoreOf(last);
+      const avg = pts.length ? Math.round(pts.reduce((a, p) => a + p.v, 0) / pts.length) : null;
+      const subj = last.kind === 'folder' && SUBJ[last.folder.subj] ? SUBJ[last.folder.subj] + ' · ' : '';
+      html += `<div class="d-card"><div class="d-title">${esc(workName(last))}<span class="d-big">${ls.n ? ls.pct + '%' : '—'}</span></div>
+        <div class="d-sub">${subj}${last.kind === 'cards' ? 'Printed cards' : last.folder.box ? 'Task box' : 'Folder job'} · ${list.length} session${list.length === 1 ? '' : 's'}${avg !== null ? ` · ${avg}% average` : ''} · last: ${ls.c} of ${ls.n} on their own${ls.p ? `, ${ls.p} prompted` : ''}</div>
+        ${pts.length ? lineChart(pts, '#00796B') : ''}</div>`;
+    }
+  }
+
   html += `<div class="d-card"><div class="d-title">Entries</div><div class="d-sub">${mine.length ? `Newest first${mine.length > 40 ? ' · showing 40' : ''}` : 'Nothing logged in this range'}</div>
-    ${mine.slice(0, 40).map((e) => `<div class="ent"><span class="tw">${md(e.d)}<br>${fmtTime(e.t)}</span><span class="what">${e.kind === 'cm' && e.cm ? '🎴 ' + esc(cmLine(e.cm)) : esc(e.items.map((it) => behName(C, it) + (it.n > 1 ? ` ×${it.n}` : '') + (it.m ? ` (${it.m} min)` : '')).join(', '))}
-      <small>${esc(e.by || '')}${e.abc ? ' · ABC: ' + esc([e.abc.before.join('/'), e.abc.after.join('/')].filter(Boolean).join(' → ')) : ''}</small></span>
+    ${mine.slice(0, 40).map((e) => `<div class="ent"><span class="tw">${md(e.d)}<br>${fmtTime(e.t)}</span><span class="what">${(e.kind === 'cards' && e.cards) || (e.kind === 'folder' && e.folder) ? esc(workLine(e)) : e.kind === 'cm' && e.cm ? '🎴 ' + esc(cmLine(e.cm)) : esc(e.items.map((it) => behName(C, it) + (it.n > 1 ? ` ×${it.n}` : '') + (it.m ? ` (${it.m} min)` : '')).join(', '))}
+      <small>${esc(e.by || '')}${e.folder && e.folder.notes ? ' · ' + esc(e.folder.notes) : ''}${e.abc ? ' · ABC: ' + esc([e.abc.before.join('/'), e.abc.after.join('/')].filter(Boolean).join(' → ')) : ''}</small></span>
       ${teacher ? `<button class="no-print" data-del="${esc(e.id)}" aria-label="Delete entry">Delete</button>` : ''}</div>`).join('')}</div>`;
 
-  if (teacher) html += `<div class="d-actions no-print"><button class="d-btn" data-csv="beh">Spreadsheet: behaviors (all)</button><button class="d-btn" data-csv="abc">Spreadsheet: ABC (all)</button><button class="d-btn" data-csv="cm">Spreadsheet: Card Match (all)</button><button class="d-btn" data-print="1">Print this page</button></div>`;
+  if (teacher) html += `<div class="d-actions no-print"><button class="d-btn" data-csv="beh">Spreadsheet: behaviors (all)</button><button class="d-btn" data-csv="abc">Spreadsheet: ABC (all)</button><button class="d-btn" data-csv="cm">Spreadsheet: Card Match (all)</button><button class="d-btn" data-csv="work">Spreadsheet: Cardmaker and folders (all)</button><button class="d-btn" data-print="1">Print this page</button></div>`;
   return html;
 }
 
@@ -163,5 +198,16 @@ export function abcCsvFor(C, list) {
 export function cmCsvFor(C, list) {
   const rows = [['Date', 'Time', 'Student', 'Card set', 'Type', 'Correct first try', 'Scored trials', 'Percent', 'Errorless trials', 'Prompted', 'Group', 'Logged by']];
   sorted(list).filter((e) => e.kind === 'cm' && e.cm).forEach((e) => { const c = e.cm; rows.push([e.d, e.t, e.sn, c.name || '', c.type || '', c.first || 0, c.total || 0, c.total ? cmPct(c) : '', c.errorless || 0, c.prompted ? 'Yes' : 'No', c.group || '', e.by || '']); });
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}
+
+export function workCsvFor(C, list) {
+  const rows = [['Date', 'Time', 'Student', 'Type', 'Program or task', 'Folder', 'Subject', 'Correct on their own', 'Prompted', 'Scored', 'Percent', 'Items', 'Logged by', 'Notes']];
+  sorted(list).filter((e) => (e.kind === 'cards' && e.cards) || (e.kind === 'folder' && e.folder)).forEach((e) => {
+    const sc = scoreOf(e);
+    const items = e.kind === 'cards' ? e.cards.rows.map((r) => `${r.target} ${(r.trials || []).filter(Boolean).join('')}`).join('; ') : e.folder.rows.map((r) => `${r[0]} ${r[1]}`).join('; ');
+    rows.push([e.d, e.t, e.sn, e.kind === 'cards' ? 'Printed cards' : e.folder.box ? 'Task box' : 'Folder job', e.kind === 'cards' ? e.cards.program : e.folder.task,
+      e.kind === 'folder' ? e.folder.name : '', e.kind === 'folder' ? (SUBJ[e.folder.subj] || '') : '', sc.c, sc.p, sc.n, sc.pct ?? '', items, e.by || '', e.kind === 'folder' ? e.folder.notes || '' : '']);
+  });
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }

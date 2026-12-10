@@ -5,6 +5,8 @@ Classroom behavior data that stays on your phones. No accounts, no spreadsheet, 
 - **Teacher phone** holds the full record: charts, ABC summaries, spreadsheet exports and backups.
 - **Aide phones** log behaviors (tap a student → + / − → Submit, with an optional ABC step) and send them to the teacher by AirDrop file or by showing QR codes.
 - **Card Match**: matching, listener, imitation and tact card sets with prompting, reinforcement schedules, group turns and progress graphs. Each finished session goes to the teacher like a behavior entry, and shows on the Data page as percent correct per session. Teachers build card sets, and aides get them in the file for aides.
+- **Cardmaker**: print matching cards and Folder Jobs. **Take Data** and **Group Data** (for printed cards) save straight into Paracord.
+- **Folder QR labels**: Folder Jobs can print a QR label for each folder or task box. To use one, tap **Scan a folder** in Paracord, pick the student, and score + − P. The label holds only the folder and its targets, never a student, so one folder works for anyone. On iPhones and iPads, scan from inside Paracord, not with the Camera app.
 - **Pocket Kit** (timer, first/then, choices, cards) is built in.
 - Anything passed between phones is locked with the classroom's key. Only phones that scanned that classroom's code can open it.
 - Aide phones keep about two weeks of data, then clear what's already been sent.
@@ -36,4 +38,4 @@ Sending the same data twice never counts it twice.
 - Data never leaves the phones except in files you choose to send.
 
 ## Files
-`index.html`, `app.js`, `core.js`, `data.js`: the app. `card-match.html`: Card Match (photos load from the Card Match photo library; symbols from ARASAAC). `pocket-kit.html`: Pocket Kit. `sw.js`: offline support. `vendor/`: QR code libraries ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT; [jsQR](https://github.com/cozmo/jsQR), Apache 2.0).
+`index.html`, `app.js`, `core.js`, `data.js`: the app. `card-match.html`: Card Match (photos load from the Card Match photo library; symbols from ARASAAC). `pocket-kit.html`: Pocket Kit. `cardmaker/`: Cardmaker, Folder Jobs and the folder data page (`folder.html`). `sw.js`: offline support. `vendor/`: QR code libraries ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT; [jsQR](https://github.com/cozmo/jsQR), Apache 2.0).
