@@ -28,6 +28,27 @@ function barChart(days, values, color, unit) {
   return s + '</svg>';
 }
 
+function lineChart(points, color) {
+  // points: [{ v: 0-100, at, pr }]
+  const W = 320, H = 120, padL = 30, padB = 18, padT = 8, padR = 16;
+  const n = points.length;
+  const x = (i) => padL + (n === 1 ? (W - padL - padR) / 2 : i * (W - padL - padR) / (n - 1));
+  const y = (v) => padT + (H - padT - padB) * (1 - v / 100);
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Percent correct per session">`;
+  [0, 50, 100].forEach((v) => { s += `<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="#ddd"/><text x="${padL - 4}" y="${y(v) + 4}" font-size="10" text-anchor="end" font-weight="800" fill="#444">${v}%</text>`; });
+  if (n > 1) s += `<polyline fill="none" stroke="${color}" stroke-width="3" stroke-linejoin="round" points="${points.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}"/>`;
+  const every = Math.ceil(n / 5);
+  points.forEach((p, i) => {
+    const d = new Date(p.at), lab = `${d.getMonth() + 1}/${d.getDate()}`;
+    s += `<circle cx="${x(i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="5" fill="${p.pr ? '#fff' : color}" stroke="${color}" stroke-width="2.5"><title>${lab}: ${p.v}%${p.pr ? ' (prompted)' : ''}</title></circle>`;
+    if (i % every === 0 || i === n - 1) s += `<text x="${x(i).toFixed(1)}" y="${H - 4}" font-size="9.5" text-anchor="middle" font-weight="800" fill="#444">${lab}</text>`;
+  });
+  return s + '</svg>';
+}
+
+const cmPct = (c) => (c.total ? Math.round(100 * c.first / c.total) : null);
+const cmLine = (c) => `${c.name || 'Card set'}: ${c.total ? `${c.first}/${c.total} (${cmPct(c)}%)` : 'errorless only'}${c.prompted ? ' · prompted' : ''}`;
+
 function topBars(list, color, n = 5) {
   const c = {}; list.forEach((x) => { if (x) c[x] = (c[x] || 0) + 1; });
   const top = Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n);
@@ -42,6 +63,7 @@ export function renderData(C, all, { sid, range, teacher, asOf }) {
   const days = schoolDays(range);
   const from = days[0];
   const mine = all.filter((e) => e.s === sid && e.d >= from).sort((a, b) => (b.d + b.t).localeCompare(a.d + a.t));
+  const cms = mine.filter((e) => e.kind === 'cm' && e.cm);
 
   // behaviors: setup order, then any old ones still in the data
   const ids = (C.behaviors || []).map((b) => b.id);
@@ -95,19 +117,35 @@ export function renderData(C, all, { sid, range, teacher, asOf }) {
     }
   }
 
+  if (cms.length) {
+    const byProg = {};
+    cms.slice().reverse().forEach((e) => { (byProg[e.cm.prog] = byProg[e.cm.prog] || []).push(e); });
+    html += `<div class="h2" style="margin-top:6px">🎴 Card Match</div>`;
+    for (const list of Object.values(byProg)) {
+      const pts = list.filter((e) => e.cm.total).map((e) => ({ v: cmPct(e.cm), at: e.at, pr: e.cm.prompted }));
+      const last = list[list.length - 1].cm;
+      const unprompted = pts.filter((p) => !p.pr);
+      const avg = unprompted.length ? Math.round(unprompted.reduce((a, p) => a + p.v, 0) / unprompted.length) : null;
+      html += `<div class="d-card"><div class="d-title">${esc(last.name || 'Card set')}<span class="d-big">${last.total ? cmPct(last) + '%' : '—'}</span></div>
+        <div class="d-sub">${list.length} session${list.length === 1 ? '' : 's'}${avg !== null ? ` · ${avg}% average (unprompted)` : ''} · last: ${last.total ? `${last.first} of ${last.total} first try` : 'errorless only'}</div>
+        ${pts.length ? lineChart(pts, '#BF360C') : ''}
+        ${pts.some((p) => p.pr) ? '<div class="d-sub">Open circles = prompted sessions</div>' : ''}</div>`;
+    }
+  }
+
   html += `<div class="d-card"><div class="d-title">Entries</div><div class="d-sub">${mine.length ? `Newest first${mine.length > 40 ? ' · showing 40' : ''}` : 'Nothing logged in this range'}</div>
-    ${mine.slice(0, 40).map((e) => `<div class="ent"><span class="tw">${md(e.d)}<br>${fmtTime(e.t)}</span><span class="what">${esc(e.items.map((it) => behName(C, it) + (it.n > 1 ? ` ×${it.n}` : '') + (it.m ? ` (${it.m} min)` : '')).join(', '))}
+    ${mine.slice(0, 40).map((e) => `<div class="ent"><span class="tw">${md(e.d)}<br>${fmtTime(e.t)}</span><span class="what">${e.kind === 'cm' && e.cm ? '🎴 ' + esc(cmLine(e.cm)) : esc(e.items.map((it) => behName(C, it) + (it.n > 1 ? ` ×${it.n}` : '') + (it.m ? ` (${it.m} min)` : '')).join(', '))}
       <small>${esc(e.by || '')}${e.abc ? ' · ABC: ' + esc([e.abc.before.join('/'), e.abc.after.join('/')].filter(Boolean).join(' → ')) : ''}</small></span>
       ${teacher ? `<button class="no-print" data-del="${esc(e.id)}" aria-label="Delete entry">Delete</button>` : ''}</div>`).join('')}</div>`;
 
-  if (teacher) html += `<div class="d-actions no-print"><button class="d-btn" data-csv="beh">Spreadsheet: behaviors (all)</button><button class="d-btn" data-csv="abc">Spreadsheet: ABC (all)</button><button class="d-btn" data-print="1">Print this page</button></div>`;
+  if (teacher) html += `<div class="d-actions no-print"><button class="d-btn" data-csv="beh">Spreadsheet: behaviors (all)</button><button class="d-btn" data-csv="abc">Spreadsheet: ABC (all)</button><button class="d-btn" data-csv="cm">Spreadsheet: Card Match (all)</button><button class="d-btn" data-print="1">Print this page</button></div>`;
   return html;
 }
 
 function fmtTime(t) { const [h, m] = String(t || '').split(':').map(Number); if (isNaN(h)) return ''; return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')}${h < 12 ? 'a' : 'p'}`; }
 
 const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-const sorted = (list) => list.slice().sort((a, b) => (a.d + a.t).localeCompare(b.d + b.t));
+const sorted = (list) => list.slice().sort((a, b) => (a.d + a.t).localeCompare(b.d + b.t) || (a.at || 0) - (b.at || 0));
 
 export function csvFor(C, list) {
   const rows = [['Date', 'Time', 'Student', 'Behavior', 'Count', 'Minutes', 'Logged by']];
@@ -119,5 +157,11 @@ export function abcCsvFor(C, list) {
   sorted(list).filter((e) => e.abc).forEach((e) => rows.push([e.d, e.t, e.sn,
     e.items.map((it) => behName(C, it) + (it.n > 1 ? ` (${it.n})` : '') + (it.m ? ` (${it.m} min)` : '')).join('; '),
     e.abc.before.join('; '), e.abc.after.join('; '), e.abc.where, e.abc.toward, e.abc.size, e.abc.len, e.by || '']));
+  return rows.map((r) => r.map(cell).join(',')).join('\r\n');
+}
+
+export function cmCsvFor(C, list) {
+  const rows = [['Date', 'Time', 'Student', 'Card set', 'Type', 'Correct first try', 'Scored trials', 'Percent', 'Errorless trials', 'Prompted', 'Group', 'Logged by']];
+  sorted(list).filter((e) => e.kind === 'cm' && e.cm).forEach((e) => { const c = e.cm; rows.push([e.d, e.t, e.sn, c.name || '', c.type || '', c.first || 0, c.total || 0, c.total ? cmPct(c) : '', c.errorless || 0, c.prompted ? 'Yes' : 'No', c.group || '', e.by || '']); });
   return rows.map((r) => r.map(cell).join(',')).join('\r\n');
 }

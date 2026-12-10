@@ -1,6 +1,6 @@
 import { kv, entries, mergeEntries, askToKeepData, uid, today, nowTime, addDays, esc, pack, unpack, b64u, unb64u,
   newClassKey, lock, unlock, sha, toPieces, pieceCollector } from './core.js';
-import { renderData, csvFor, abcCsvFor } from './data.js';
+import { renderData, csvFor, abcCsvFor, cmCsvFor } from './data.js';
 
 /* ============================================================
    Paracord — classroom data that stays on your phones.
@@ -46,12 +46,38 @@ async function boot() {
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   await prune();
+  shareLocal();
   go(C && D.role ? 'home' : 'start', {}, true);
 }
 
 const isTeacher = () => D && D.role === 'teacher';
-const saveC = () => kv.set('config', C);
-const saveD = () => kv.set('device', D);
+const saveC = () => { shareLocal(); return kv.set('config', C); };
+const saveD = () => { shareLocal(); return kv.set('device', D); };
+
+/* ---------- Card Match lives on its own page; it reads these from this phone ---------- */
+const CM_KEY = 'paracord:cardmatch.v1';
+function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
+function lsSet(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+function shareLocal() {
+  if (!C || !D) { lsSet('paracord:roster', null); lsSet('paracord:me', null); return; }
+  lsSet('paracord:roster', (C.students || []).map((s) => ({ id: s.id, init: s.init })));
+  lsSet('paracord:me', { dev: D.dev, me: D.me || '', role: D.role || '', classId: C.classId });
+}
+// what the teacher's Card Match setup sends to aides: card sets, reinforcement, groups (no session history)
+function cmSetup() {
+  const db = lsGet(CM_KEY); if (!db || !db.students) return null;
+  const students = {};
+  for (const [id, st] of Object.entries(db.students)) { const { history, ...rest } = st; students[id] = rest; }
+  return { students, groups: db.groups || {} };
+}
+function cmApply(setup) {
+  if (!setup || !setup.students) return;
+  const db = lsGet(CM_KEY) || { students: {}, settings: { source: 'arasaac', gsKey: '', sound: true, read: true } };
+  db.students = db.students || {};
+  for (const [id, st] of Object.entries(setup.students)) db.students[id] = Object.assign({}, st, { history: (db.students[id] && db.students[id].history) || [] });
+  db.groups = setup.groups || {};
+  lsSet(CM_KEY, db);
+}
 const student = (id) => (C.students || []).find((s) => s.id === id);
 const behavior = (id) => (C.behaviors || []).find((b) => b.id === id);
 const live = () => E.filter((e) => !e.del);
@@ -273,7 +299,7 @@ async function pinOk() {
 SCREENS.home = () => {
   setTitle(C.className || 'Paracord');
   const t = isTeacher(), n = unsentCount();
-  const todays = live().filter((e) => e.d === today());
+  const todays = live().filter((e) => e.d === today() && e.kind !== 'cm');
   const backupDays = D.lastBackup ? Math.floor((Date.now() - D.lastBackup) / 86400000) : null;
   const needBackup = t && E.length && (backupDays === null || backupDays >= 7);
   const canSee = t || (C.aidesSeeData && D.gotClassData);
@@ -285,6 +311,7 @@ SCREENS.home = () => {
     ${!t && n ? `<div class="msg warn"><p>📤 ${n} ${n === 1 ? 'entry hasn’t' : 'entries haven’t'} been sent to ${esc(C.teacher || 'the teacher')} yet.</p><button class="d-btn" data-go="send">Send now</button></div>` : ''}
     <div class="launch">
       <button class="tile t-red" data-go="students"><span class="ico">➕</span><span><span class="t-name">Log a behavior</span><span class="t-sub">Count it with + and −</span></span>${todays.length ? `<span class="badge" title="Today">${todays.length}</span>` : ''}</button>
+      <a class="tile t-orange" href="card-match.html"><span class="ico">🎴</span><span><span class="t-name">Card Match</span><span class="t-sub">${t ? 'Card sets, group turns, progress' : 'Run card sets from ' + esc(C.teacher || 'the teacher')}</span></span></a>
       <a class="tile t-purple" href="pocket-kit.html"><span class="ico">🃏</span><span><span class="t-name">Show a student</span><span class="t-sub">Pocket Kit: timer, first/then, choices, cards</span></span></a>
       ${t ? `
       <button class="tile t-blue" data-go="receive"><span class="ico">📥</span><span><span class="t-name">Get aides’ data</span><span class="t-sub">Open a file or scan an aide’s phone</span></span></button>
@@ -297,7 +324,6 @@ SCREENS.home = () => {
       `}
       <button class="tile t-white" data-go="more"><span class="ico">⚙️</span><span><span class="t-name">More</span><span class="t-sub">${t ? 'Settings, backup, help' : 'Help, leave classroom'}</span></span></button>
       <p class="soon-label">Coming soon</p>
-      <div class="tile soon" aria-disabled="true"><span><span class="t-name">Card Match</span><span class="t-sub">Matching cards with data, in the same student list</span></span></div>
       <div class="tile soon" aria-disabled="true"><span><span class="t-name">Cardmaker</span><span class="t-sub">Printable cards and folder jobs</span></span></div>
     </div>`;
   view.onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); };
@@ -322,7 +348,7 @@ SCREENS.more = () => {
       const warn = t ? 'This deletes the classroom and ALL its data from this phone. Make a backup first if you want to keep it. Erase?'
         : unsent ? `${unsent} entries haven't been sent to the teacher and will be lost. Leave anyway?` : 'Remove this classroom and its data from this phone?';
       if (!confirm(warn)) return;
-      await entries.clear(); await kv.del('config'); D = { dev: uid(8) }; await saveD(); C = null; E = [];
+      await entries.clear(); await kv.del('config'); C = null; D = { dev: uid(8) }; await saveD(); E = []; lsSet(CM_KEY, null); lsSet('paracord:cardmatch.who', null);
       toast('Done'); go('start', {}, true);
     }
   };
@@ -493,7 +519,7 @@ async function aideMsg() {
 async function classMsg() {
   const cut = addDays(today(), -AIDE_KEEP_DAYS);
   const recent = E.filter((e) => e.d >= cut);
-  return JSON.stringify({ lp: 1, k: 'class', cid: C.classId, x: await lock({ config: C, entries: recent, at: Date.now() }, C.key) });
+  return JSON.stringify({ lp: 1, k: 'class', cid: C.classId, x: await lock({ config: C, entries: recent, cm: cmSetup(), at: Date.now() }, C.key) });
 }
 
 const fileStamp = () => today();
@@ -626,6 +652,7 @@ async function receive(text) {
   if (m.k === 'class') {
     if (isTeacher()) { alert('That’s the file you send to aides. Open it on an aide’s phone.'); return; }
     if (!C.v || (body.config.v || 0) >= C.v) C = body.config;
+    if (body.cm) cmApply(body.cm);
     await saveC();
     await mergeEntries(body.entries);
     D.gotClassData = body.at || Date.now(); await saveD();
@@ -690,7 +717,7 @@ SCREENS.shareClass = async ({ after } = {}) => {
   showCodes($('joinBox'), await joinMsg(), `Join ${C.className}`);
   $('btnClassFile').onclick = async () => {
     const payload = C.aidesSeeData ? await classMsg()
-      : JSON.stringify({ lp: 1, k: 'class', cid: C.classId, x: await lock({ config: C, entries: [], at: Date.now() }, C.key) });
+      : JSON.stringify({ lp: 1, k: 'class', cid: C.classId, x: await lock({ config: C, entries: [], cm: cmSetup(), at: Date.now() }, C.key) });
     const r = await shareFile(`Paracord-${safeName(C.className)}-for-aides-${fileStamp()}.json`, payload);
     if (r === 'downloaded') toast('File saved. Send it to your aides.');
   };
@@ -762,7 +789,8 @@ SCREENS.backup = async () => {
     <div class="stack"><button class="big go" id="btnBackup">Make a backup file</button>
     <button class="big" id="btnRestore">Restore from a backup</button></div>`;
   $('btnBackup').onclick = async () => {
-    const text = JSON.stringify({ lp: 1, k: 'backup', at: Date.now(), config: C, entries: E });
+    const cmdb = lsGet(CM_KEY); if (cmdb && cmdb.settings) cmdb.settings = Object.assign({}, cmdb.settings, { gsKey: '' });
+    const text = JSON.stringify({ lp: 1, k: 'backup', at: Date.now(), config: C, entries: E, cm: cmdb });
     const r = await shareFile(`Paracord-${safeName(C.className)}-backup-${fileStamp()}.json`, text);
     if (r !== 'cancelled') { D.lastBackup = Date.now(); await saveD(); toast('✓ Backup made'); refresh(); }
   };
@@ -774,6 +802,7 @@ async function restoreFromMsg(m) {
   if (C && C.classId !== m.config.classId && !confirm(`This replaces ${C.className} on this phone with ${m.config.className}. Continue?`)) return;
   if (C && C.classId !== m.config.classId) { await entries.clear(); }
   if (!C || C.classId !== m.config.classId || (m.config.v || 0) >= (C.v || 0)) C = m.config;
+  if (m.cm && m.cm.students) { const have = lsGet(CM_KEY); const keepKey = have && have.settings && have.settings.gsKey; if (keepKey) m.cm.settings.gsKey = keepKey; lsSet(CM_KEY, m.cm); }
   const r = await mergeEntries(m.entries);
   E = await entries.all();
   D.role = 'teacher'; D.me = D.me || C.teacher; D.lastBackup = m.at || Date.now();
@@ -812,8 +841,8 @@ SCREENS.data = async () => {
       if (!confirm(`Delete this entry for ${en.sn} (${en.d} ${en.t})?`)) return;
       en.del = true; en.up = Date.now(); await entries.put(en); toast('Deleted'); const y = scrollY; paint(); scrollTo(0, y);
     } else if (d.csv) {
-      const text = d.csv === 'abc' ? abcCsvFor(C, live()) : csvFor(C, live());
-      const name = `Paracord-${safeName(C.className)}-${d.csv === 'abc' ? 'ABC' : 'behavior'}-${fileStamp()}.csv`;
+      const text = d.csv === 'abc' ? abcCsvFor(C, live()) : d.csv === 'cm' ? cmCsvFor(C, live()) : csvFor(C, live());
+      const name = `Paracord-${safeName(C.className)}-${d.csv === 'abc' ? 'ABC' : d.csv === 'cm' ? 'Card-Match' : 'behavior'}-${fileStamp()}.csv`;
       const file = new File([text], name, { type: 'text/csv' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (err) { if (err.name === 'AbortError') return; } }
       const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove();
