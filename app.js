@@ -58,6 +58,7 @@ const saveD = () => { shareLocal(); return kv.set('device', D); };
 
 /* ---------- Card Match lives on its own page; it reads these from this phone ---------- */
 const CM_KEY = 'paracord:cardmatch.v1';
+const CARDS_KEY = 'paracord:cardmaker-live-data-v1';
 function lsGet(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
 function lsSet(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 function shareLocal() {
@@ -377,7 +378,7 @@ SCREENS.help = () => {
     <p><b>Teacher phone</b> = the full record, charts and backups.</p>
     <p><b>Aide phones</b> log behaviors and send them to the teacher with a file (AirDrop) or a code on the screen. Sending the same thing twice never doubles it.</p>
     <p><b>Locked files.</b> Everything passed between phones is locked with your classroom’s key, which only phones that scanned your classroom code have. A file AirDropped to the wrong person can’t be opened.</p>
-    <p><b>Aide phones hold about two weeks</b> of data, then clear what’s already been sent.</p>
+    <p><b>Aide phones hold about two weeks</b> of data, including Card Match and Cardmaker sessions, then clear what’s already been sent. Progress graphs on an aide’s phone only cover that time. The teacher’s phone keeps everything.</p>
     <p><b>Back up the teacher phone.</b> If it’s lost or reset, the backup file is the only copy. Save backups somewhere your district approves for student records.</p>
     <p><b>Students are initials only.</b> Check your district’s rules about student data on personal phones.</p></div>`;
 };
@@ -843,7 +844,28 @@ async function prune() {
   if (!C || isTeacher()) return;
   const cut = addDays(today(), -AIDE_KEEP_DAYS);
   const old = E.filter((e) => e.d < cut && (e.dev !== D.dev || (e.up || 0) <= (D.sentUp || 0)));
+  clearOldSessions(cut, old);
   if (old.length) { await entries.delMany(old.map((e) => e.id)); E = await entries.all(); }
+}
+// Card Match and Cardmaker keep their own copy of each session. Clear those with the entries.
+// Anything not sent yet stays. Card sets, groups and mastered targets stay too.
+function clearOldSessions(cut, old) {
+  const going = new Set(old.map((e) => e.id));
+  const staying = new Set(E.filter((e) => !going.has(e.id)).map((e) => e.id));
+  const cm = lsGet(CM_KEY);
+  if (cm && cm.students) {
+    let changed = false;
+    for (const st of Object.values(cm.students)) {
+      const keep = (st.history || []).filter((h) => !h.px || staying.has(h.px) || today(new Date(h.at)) >= cut);
+      if (keep.length !== (st.history || []).length) { st.history = keep; changed = true; }
+    }
+    if (changed) lsSet(CM_KEY, cm);
+  }
+  const cards = lsGet(CARDS_KEY);
+  if (cards && Array.isArray(cards.sessions)) {
+    const keep = cards.sessions.filter((s) => !going.has('cards-' + s.id));
+    if (keep.length !== cards.sessions.length) lsSet(CARDS_KEY, Object.assign({}, cards, { sessions: keep }));
+  }
 }
 
 /* ============================================================

@@ -9,7 +9,7 @@ Classroom behavior data that stays on your phones. No accounts, no spreadsheet, 
 - **Folder QR labels**: Folder Jobs can print a QR label for each folder or task box. To use one, tap **Scan a folder** in Paracord, pick the student, and score + − P. The label holds only the folder and its targets, never a student, so one folder works for anyone. On iPhones and iPads, scan from inside Paracord, not with the Camera app.
 - **Pocket Kit** (timer, first/then, choices, cards) is built in.
 - Anything passed between phones is locked with the classroom's key. Only phones that scanned that classroom's code can open it.
-- Aide phones keep about two weeks of data, then clear what's already been sent.
+- Aide phones keep about two weeks of data, including Card Match and Cardmaker sessions, then clear what's already been sent. Card sets and mastered targets stay.
 
 ## Getting started
 
