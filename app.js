@@ -31,7 +31,9 @@ let C = null;   // classroom setup (shared with aides)
 let D = null;   // this device only
 let E = [];     // entries on this device
 const hist = [];
-let current = '';
+let current = '', currentOpts = {};
+let hasMarks = null;   // set by the behaviors screen: true when there are marks not submitted yet
+const okToLeave = () => !hasMarks || !hasMarks() || confirm('Throw away these marks?');
 
 /* ---------- start ---------- */
 async function boot() {
@@ -104,8 +106,8 @@ function toast(text, low) {
 const SCREENS = {};
 function go(name, opts = {}, reset = false) {
   if (reset) hist.length = 0;
-  else if (current && current !== name) hist.push(current);
-  current = name;
+  else if (current && current !== name) hist.push({ name: current, opts: currentOpts });
+  current = name; currentOpts = opts; hasMarks = null;
   footer.hidden = true; footer.innerHTML = '';
   view.onclick = null; view.oninput = null; view.onchange = null;
   window.scrollTo(0, 0);
@@ -113,7 +115,7 @@ function go(name, opts = {}, reset = false) {
   SCREENS[name](opts);
   paintChips();
 }
-$('btnBack').onclick = () => { const prev = hist.pop(); if (prev) { current = ''; go(prev); } };
+$('btnBack').onclick = () => { if (!okToLeave()) return; const prev = hist.pop(); if (prev) { current = ''; go(prev.name, prev.opts); } };
 // redraw the current screen without touching the back history
 function refresh(opts = {}) { const name = current; footer.hidden = true; footer.innerHTML = ''; view.onclick = null; SCREENS[name](opts); paintChips(); $('btnBack').hidden = !hist.length || name === 'home'; }
 function setTitle(t) { $('title').textContent = t; document.title = t === 'Paracord' ? 'Paracord' : `${t} · Paracord`; }
@@ -128,11 +130,11 @@ function paintChips() {
   chip.hidden = !C || isTeacher() || !n;
   chip.textContent = `${n} not sent`;
   chip.classList.toggle('warn', n > 0 && E.some((e) => e.dev === D.dev && (e.up || 0) > (D.sentUp || 0) && e.d < today()));
-  chip.onclick = () => go('send');
+  chip.onclick = () => { if (current !== 'send' && okToLeave()) go('send'); };
   const who = $('whoChip');
   who.hidden = !C || !D.me;
   who.textContent = D.me || '';
-  who.onclick = () => { if (!isTeacher()) go('pickName'); };
+  who.onclick = () => { if (!isTeacher() && current !== 'pickName' && okToLeave()) go('pickName'); };
 }
 
 /* ============================================================
@@ -398,6 +400,8 @@ SCREENS.behaviors = ({ s: sid }) => {
   let mode = 'count';
   const tally = {};
   let whenEdited = false;
+  const marked = () => Object.values(tally).some((t) => t.n || t.m);
+  hasMarks = marked;
   const rows = () => C.behaviors.map((b) => {
     const t = tally[b.id] || { n: 0, m: 0 };
     const has = t.n || t.m;
@@ -410,20 +414,20 @@ SCREENS.behaviors = ({ s: sid }) => {
     view.innerHTML = `<div class="rows">${rows()}</div>
       <details style="margin-top:14px"><summary class="small" style="font-weight:900;min-height:44px">What counts? (definitions)</summary>
       <div class="msg" style="margin-top:6px">${C.behaviors.map((b) => `<p><b>${esc(b.name)}:</b> ${esc(b.def || '—')}</p>`).join('')}</div></details>`;
-    const any = Object.values(tally).some((t) => t.n || t.m);
-    $('btnSubmit').disabled = !any;
+    $('btnSubmit').disabled = !marked();
   };
   footer.hidden = false;
   footer.innerHTML = `
     <label class="when" for="whenIn"><span>When:</span><input type="time" id="whenIn" value="${nowTime()}"><span class="when-hint">✎ tap to change</span></label>
     <div class="toggle" role="group" aria-label="Measure"><button id="mCount" aria-pressed="true">Count</button><button id="mTime" aria-pressed="false">Time (minutes)</button></div>
     <div class="actions"><button class="big" id="btnCancel">Cancel</button><button class="big go" id="btnSubmit" disabled>Submit</button></div>`;
-  const tick = setInterval(() => { if (!whenEdited && $('whenIn')) $('whenIn').value = nowTime(); else clearInterval(tick); }, 15000);
+  const whenIn = $('whenIn');
+  const tick = setInterval(() => { if (!whenEdited && whenIn.isConnected) whenIn.value = nowTime(); else clearInterval(tick); }, 15000);
   $('whenIn').oninput = () => { whenEdited = true; $('whenIn').closest('.when').classList.add('edited'); };
   const setMode = (m) => { mode = m; $('mCount').setAttribute('aria-pressed', m === 'count'); $('mTime').setAttribute('aria-pressed', m === 'min'); paint(); };
   $('mCount').onclick = () => setMode('count');
   $('mTime').onclick = () => setMode('min');
-  $('btnCancel').onclick = () => { if (Object.values(tally).some((t) => t.n || t.m) && !confirm('Throw away these marks?')) return; clearInterval(tick); hist.pop(); go('students'); hist.pop(); };
+  $('btnCancel').onclick = () => { if (!okToLeave()) return; clearInterval(tick); hist.pop(); go('students'); hist.pop(); };
   view.onclick = (e) => {
     const p = e.target.closest('[data-plus]'), m = e.target.closest('[data-minus]');
     if (!p && !m) return;
