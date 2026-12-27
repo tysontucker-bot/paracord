@@ -1,6 +1,7 @@
 import { kv, entries, mergeEntries, askToKeepData, uid, today, nowTime, addDays, esc, pack, unpack, b64u, unb64u,
   newClassKey, lock, unlock, sha, toPieces, pieceCollector } from './core.js';
 import { renderData, csvFor, abcCsvFor, cmCsvFor, workCsvFor } from './data.js';
+import { practiceList, runLesson } from './tutorial.js';
 
 /* ============================================================
    Paracord — classroom data that stays on your phones.
@@ -323,6 +324,8 @@ SCREENS.home = () => {
   const needBackup = t && E.length && (backupDays === null || backupDays >= 7);
   const canSee = t || (C.aidesSeeData && D.gotClassData);
   view.innerHTML = `
+    ${!D.practiceAsked ? `<div class="msg info"><p>🎓 New to Paracord?</p><p class="small" style="color:inherit">Practice with a pretend student first. Nothing you do there is saved.</p>
+      <div class="d-actions" style="margin-bottom:0"><button class="d-btn" data-go="practice">Practice</button><button class="d-btn" data-act="nopractice">No thanks</button></div></div>` : ''}
     ${!isInstalled() ? `<div class="msg warn"><p class="small">📌 Tip: use Paracord from its Home Screen icon. Browsers can clear data for websites you don’t open often.</p></div>` : ''}
     ${needBackup ? `<div class="msg warn"><p>💾 ${backupDays === null ? 'You haven’t made a backup yet.' : `Last backup was ${backupDays} days ago.`}</p>
       <p class="small">Everything is only on this phone. A backup file keeps it safe if the phone is lost or reset.</p>
@@ -343,12 +346,27 @@ SCREENS.home = () => {
       ${canSee ? `<button class="tile t-black" data-go="data"><span class="ico">📈</span><span><span class="t-name">Class data</span><span class="t-sub">As of ${esc(D.gotClassData ? new Date(D.gotClassData).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '')}</span></span></button>` : ''}
       <button class="tile t-teal" data-go="aideUpdate"><span class="ico">🔄</span><span><span class="t-name">Get updates</span><span class="t-sub">New students or behaviors from ${esc(C.teacher || 'the teacher')}</span></span></button>
       `}
-      <button class="tile t-white" data-go="more"><span class="ico">⚙️</span><span><span class="t-name">More</span><span class="t-sub">${t ? 'Settings, backup, help' : 'Help, leave classroom'}</span></span></button>
+      <button class="tile t-white" data-go="more"><span class="ico">⚙️</span><span><span class="t-name">More</span><span class="t-sub">${t ? 'Settings, backup, practice, help' : 'Practice, help, leave classroom'}</span></span></button>
     </div>`;
   view.onclick = (e) => {
+    if (e.target.closest('[data-act="nopractice"]')) { D.practiceAsked = true; saveD(); refresh(); toast('You can find Practice under More'); return; }
     const f = e.target.closest('[data-act="folder"]'); if (f) return openScanner('Scan the folder label', receive);
     const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go);
   };
+};
+
+/* ---------- practice lessons (tutorial.js): only "which ones are done" is remembered ---------- */
+SCREENS.practice = () => {
+  setTitle('Practice');
+  view.innerHTML = practiceList(D.role, D.practiced || {});
+  view.onclick = (e) => { const b = e.target.closest('[data-lesson]'); if (b) go('lesson', { id: b.dataset.lesson }); };
+};
+SCREENS.lesson = ({ id }) => {
+  runLesson(id, { role: D.role, teacher: C.teacher, abcOn: C.abcOn }, { view, footer, setTitle }, {
+    finished: (x) => { D.practiced = Object.assign({}, D.practiced, { [x]: true }); D.practiceAsked = true; saveD(); },
+    next: (x) => go('lesson', { id: x }),
+    exit: () => go('home', {}, true),
+  });
 };
 
 SCREENS.more = () => {
@@ -357,6 +375,7 @@ SCREENS.more = () => {
   view.innerHTML = `<div class="launch">
     ${t ? `<button class="tile t-white" data-go="setup"><span class="ico">🛠️</span><span><span class="t-name">Classroom settings</span><span class="t-sub">Students, staff, behaviors, ABC, PIN</span></span></button>
     <button class="tile t-white" data-go="backup"><span class="ico">💾</span><span><span class="t-name">Backup</span><span class="t-sub">${D.lastBackup ? 'Last: ' + new Date(D.lastBackup).toLocaleDateString() : 'Not backed up yet'}</span></span></button>` : ''}
+    <button class="tile t-white" data-go="practice"><span class="ico">🎓</span><span><span class="t-name">Practice</span><span class="t-sub">Learn with a pretend student</span></span></button>
     <button class="tile t-white" data-go="help"><span class="ico">❓</span><span><span class="t-name">How Paracord works</span><span class="t-sub">Where data lives, sending, privacy</span></span></button>
     <button class="tile t-white" data-act="leave"><span class="ico">🚪</span><span><span class="t-name">${t ? 'Erase this classroom' : 'Leave this classroom'}</span><span class="t-sub">${t ? 'Deletes everything on this phone' : 'Deletes the classroom from this phone'}</span></span></button>
   </div>

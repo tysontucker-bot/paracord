@@ -32,10 +32,15 @@ Classroom behavior data that stays on your phones. No accounts, no spreadsheet, 
 
 Sending the same data twice never counts it twice.
 
+## Practice
+The first time someone opens Paracord, it offers short hands-on lessons with a pretend student. They're always under **More → Practice**. Nothing done in practice is saved or sent.
+- **Aides:** log a behavior, send your data.
+- **Teachers:** log a behavior, get aides' data, read a chart, make a backup.
+
 ## Privacy
 - Use student initials only.
 - Check your district's rules about student data on personal phones.
 - Data never leaves the phones except in files you choose to send.
 
 ## Files
-`index.html`, `app.js`, `core.js`, `data.js`: the app. `card-match.html`: Card Match (photos load from the Card Match photo library; symbols from ARASAAC). `pocket-kit.html`: Pocket Kit. `cardmaker/`: Cardmaker, Folder Jobs and the folder data page (`folder.html`). `sw.js`: offline support. `vendor/`: QR code libraries ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT; [jsQR](https://github.com/cozmo/jsQR), Apache 2.0).
+`index.html`, `app.js`, `core.js`, `data.js`: the app. `tutorial.js`: the practice lessons. `card-match.html`: Card Match (photos load from the Card Match photo library; symbols from ARASAAC). `pocket-kit.html`: Pocket Kit. `cardmaker/`: Cardmaker, Folder Jobs and the folder data page (`folder.html`). `sw.js`: offline support. `vendor/`: QR code libraries ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), MIT; [jsQR](https://github.com/cozmo/jsQR), Apache 2.0).
