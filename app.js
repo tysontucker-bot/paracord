@@ -121,16 +121,20 @@ $('btnBack').onclick = () => { if (!okToLeave()) return; const prev = hist.pop()
 function refresh(opts = {}) { const name = current; footer.hidden = true; footer.innerHTML = ''; view.onclick = null; SCREENS[name](opts); paintChips(); $('btnBack').hidden = !hist.length || name === 'home'; }
 function setTitle(t) { $('title').textContent = t; document.title = t === 'Paracord' ? 'Paracord' : `${t} · Paracord`; }
 
+// Changes that came from the teacher's file carry fromT, so an aide isn't asked to send them back.
+// If the aide changes that entry later, its "up" moves past fromT and it counts again.
+const fromTeacher = (e) => !!e.fromT && e.fromT === e.up;
+const isUnsent = (e) => e.dev === D.dev && (e.up || 0) > (D.sentUp || 0) && !fromTeacher(e);
 function unsentCount() {
   if (isTeacher()) return 0;
-  return E.filter((e) => e.dev === D.dev && (e.up || 0) > (D.sentUp || 0)).length;
+  return E.filter(isUnsent).length;
 }
 function paintChips() {
   const n = unsentCount();
   const chip = $('pendingChip');
   chip.hidden = !C || isTeacher() || !n;
   chip.textContent = `${n} not sent`;
-  chip.classList.toggle('warn', n > 0 && E.some((e) => e.dev === D.dev && (e.up || 0) > (D.sentUp || 0) && e.d < today()));
+  chip.classList.toggle('warn', n > 0 && E.some((e) => isUnsent(e) && e.d < today()));
   chip.onclick = () => { if (current !== 'send' && okToLeave()) go('send'); };
   const who = $('whoChip');
   who.hidden = !C || !D.me;
@@ -534,7 +538,7 @@ function parseMsg(text) { try { const o = JSON.parse(String(text).trim()); retur
 async function joinMsg() { return JSON.stringify({ lp: 1, k: 'join', c: b64u(await pack(C)) }); }
 async function aideMsg() {
   const mine = E.filter((e) => e.dev === D.dev);
-  return { text: JSON.stringify({ lp: 1, k: 'aide', cid: C.classId, x: await lock({ from: D.me, dev: D.dev, entries: mine }, C.key) }), count: mine.length, maxUp: Math.max(0, ...mine.map((e) => e.up || 0)) };
+  return { text: JSON.stringify({ lp: 1, k: 'aide', cid: C.classId, x: await lock({ from: D.me, dev: D.dev, entries: mine }, C.key) }), count: mine.length, maxUp: Math.max(0, ...mine.filter((e) => !fromTeacher(e)).map((e) => e.up || 0)) };
 }
 async function classMsg() {
   const cut = addDays(today(), -AIDE_KEEP_DAYS);
@@ -680,7 +684,8 @@ async function receive(text) {
     if (!C.v || (body.config.v || 0) >= C.v) C = body.config;
     if (body.cm) cmApply(body.cm);
     await saveC();
-    await mergeEntries(body.entries);
+    await mergeEntries((body.entries || []).map((e) => ({ ...e, fromT: e.up })));
+    E = await entries.all();
     D.gotClassData = body.at || Date.now(); await saveD();
     await prune();
     toast('✓ Updated from ' + (C.teacher || 'the teacher'));
@@ -843,7 +848,7 @@ async function restoreFromMsg(m) {
 async function prune() {
   if (!C || isTeacher()) return;
   const cut = addDays(today(), -AIDE_KEEP_DAYS);
-  const old = E.filter((e) => e.d < cut && (e.dev !== D.dev || (e.up || 0) <= (D.sentUp || 0)));
+  const old = E.filter((e) => e.d < cut && !isUnsent(e));
   clearOldSessions(cut, old);
   if (old.length) { await entries.delMany(old.map((e) => e.id)); E = await entries.all(); }
 }
