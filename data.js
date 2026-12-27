@@ -97,10 +97,15 @@ export function renderData(C, all, { sid, range, teacher, asOf }) {
     <h2 style="margin:4px 2px 10px;font-size:1.4rem;font-weight:900"><span style="background:${s.color};color:#fff;border:3px solid #000;border-radius:999px;padding:0 14px">${esc(s.init)}</span>
       <span style="font-size:1rem;font-weight:800;color:#173404">${md(from)} – ${md(days[days.length - 1])} · ${range} school days</span></h2>`;
 
-  // Days before the class logged its first behavior are "no data", not zero, so averages and trends skip them.
+  // Averages and trends skip days that are "no data", not zero: days before the class logged its first behavior,
+  // and weekdays when nobody logged anything for any student (breaks, holidays, snow days).
+  // Card Match, Cardmaker and folder sessions count as proof that school was open.
   const firstLogged = all.filter((e) => !e.kind).reduce((a, e) => (!a || e.d < a ? e.d : a), '');
-  const tracked = days.map((d) => !!firstLogged && d >= firstLogged);
+  const openDays = new Set(all.map((e) => e.d));
+  const tracked = days.map((d) => !!firstLogged && d >= firstLogged && openDays.has(d));
   const nTracked = tracked.filter(Boolean).length;
+  const nSkipped = firstLogged ? days.filter((d) => d >= firstLogged && d < today() && !openDays.has(d)).length : 0;
+  if (nSkipped) html += `<p class="small">Averages skip ${nSkipped} weekday${nSkipped === 1 ? '' : 's'} when nobody logged anything (like breaks and holidays).</p>`;
 
   let anyData = false;
   for (const id of ids) {
@@ -118,7 +123,7 @@ export function renderData(C, all, { sid, range, teacher, asOf }) {
     const daysWith = perDay.filter((v) => v > 0).length;
     const trend = nTracked < TREND_MIN_DAYS ? 'too early for a trend' : total < 6 || daysWith < 3 ? '' : late > early * 1.25 ? '↑ going up' : late < early * 0.75 ? '↓ going down' : '→ about the same';
     html += `<div class="d-card"><div class="d-title">${esc(name)}<span class="d-big">${total || !mins ? total : ''}${mins ? ` <small style="font-size:.9rem">${total ? '+ ' : ''}${mins} min</small>` : ''}</span></div>
-      <div class="d-sub">${total ? `${(total / Math.max(1, nTracked)).toFixed(1)} per school day${nTracked < days.length ? ` since ${md(firstLogged)}` : ''}${trend ? ' · ' + trend : ''}` : mins ? '' : 'None recorded'}</div>
+      <div class="d-sub">${total ? `${(total / Math.max(1, nTracked)).toFixed(1)} per school day${firstLogged > from ? ` since ${md(firstLogged)}` : ''}${trend ? ' · ' + trend : ''}` : mins ? '' : 'None recorded'}</div>
       ${total ? barChart(days, perDay, '#D93025', 'times') : ''}
       ${mins ? `<div class="s-sub">Minutes</div>${barChart(days, minDay, '#1565C0', 'minutes')}` : ''}</div>`;
   }
